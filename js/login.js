@@ -31,11 +31,6 @@
     return;
   }
 
-  if (authenticated) {
-    location.replace('index.html');
-    return;
-  }
-
   function mountLogin() {
     const form = document.getElementById('loginForm');
     const errorBox = document.getElementById('loginError');
