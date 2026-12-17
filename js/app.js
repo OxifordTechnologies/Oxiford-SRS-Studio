@@ -77,6 +77,7 @@ window.OX = window.OX || {};
     const b = (act, icon, label) => `<button class="icon-btn" data-act="${act}" data-id="${p.id}" title="${label}" aria-label="${label}"><i data-lucide="${icon}"></i></button>`;
     let html = b('open', 'folder-open', 'Open') + b('edit', 'pencil', 'Edit requirements');
     if (p.srs) html += b('pdf', 'download', 'Download SRS PDF');
+    if (p.srs) html += b('agreement', 'file-signature', 'Preview and sign agreement certificate');
     if (full) html += b('dup', 'copy', 'Duplicate') + b('json', 'file-json', 'Export JSON') + b('del', 'trash-2', 'Delete');
     return `<div class="row-actions">${html}</div>`;
   }
@@ -176,6 +177,7 @@ window.OX = window.OX || {};
           </dl>
           <div class="row-actions left">
             ${p.srs ? `<button class="btn small" data-act="pdf" data-id="${p.id}"><i data-lucide="download"></i>Download PDF</button>` : ''}
+            ${p.srs ? `<button class="btn small ghost" data-act="agreement" data-id="${p.id}"><i data-lucide="file-signature"></i>Preview & Sign Agreement</button>` : ''}
             <button class="btn small ghost" data-act="dup" data-id="${p.id}"><i data-lucide="copy"></i>Duplicate</button>
             <button class="btn small ghost" data-act="json" data-id="${p.id}"><i data-lucide="file-json"></i>Export JSON</button>
             <button class="btn small ghost" data-act="del" data-id="${p.id}"><i data-lucide="trash-2"></i>Delete</button>
@@ -266,6 +268,7 @@ window.OX = window.OX || {};
     }
     const snapshotSettings = Object.assign({}, settings, { logo: '' });
     p.srs = { docId, version, revisions, generatedAt: now, snapshot: Store.clone(p.data), settings: snapshotSettings };
+    p.agreementSignatures = { customer: '', provider: '' };
     p.dirty = false;
     p.status = 'Under Review';
     if (!Store.saveProject(p)) OX.toast('Browser storage is full. Export this project as JSON now.', 'error');
@@ -275,6 +278,7 @@ window.OX = window.OX || {};
 
   /* ---------- document preview ---------- */
   let pdfUrl = null;
+  let agreementPreviewUrl = null;
 
   /** Build the PDF from the submitted snapshot. */
   function build(p) {
@@ -292,14 +296,147 @@ window.OX = window.OX || {};
     } catch (e) { OX.toast(e.message, 'error'); }
   }
 
-  function downloadAgreement(p) {
+  function buildAgreement(p, signatures) {
+    const settings = Object.assign({}, p.srs.settings);
+    const model = OX.Pdf.buildAgreementModel(p.srs, settings);
+    const result = OX.Pdf.renderAgreementPdf(model, Store.getLogo(), signatures || p.agreementSignatures);
+    return { model, result };
+  }
+
+  function downloadAgreement(p, signatures) {
     try {
-      const settings = Object.assign({}, p.srs.settings);
-      const model = OX.Pdf.buildAgreementModel(p.srs, settings);
-      const result = OX.Pdf.renderAgreementPdf(model, Store.getLogo());
+      const { model, result } = buildAgreement(p, signatures);
       result.doc.save(OX.Pdf.agreementFilename(model));
       Store.log(`Downloaded agreement certificate for “${name(p)}”`, p.id);
     } catch (e) { OX.toast(e.message, 'error'); }
+  }
+
+  function renderAgreementPreview(p, signatures) {
+    try {
+      const { result } = buildAgreement(p, signatures);
+      if (agreementPreviewUrl) URL.revokeObjectURL(agreementPreviewUrl);
+      agreementPreviewUrl = URL.createObjectURL(result.doc.output('blob'));
+      $('#agreementPreview').src = agreementPreviewUrl;
+      const openPreview = $('#openAgreementPreview');
+      openPreview.href = agreementPreviewUrl;
+      openPreview.hidden = false;
+      $('#downloadAgreement').disabled = !signatures.customer && !signatures.provider;
+    } catch (e) {
+      OX.toast(e.message, 'error');
+    }
+  }
+
+  function agreementView(p) {
+    if (!p.srs) {
+      view().innerHTML = `<div class="card pad empty"><p>No agreement certificate is available until an SRS is generated.</p><a class="btn primary" href="#/review/${p.id}">Review and submit</a></div>`;
+      return;
+    }
+
+    view().innerHTML = `
+      <div class="page-head"><div><h1>Agreement certificate</h1><p class="muted">Preview the certificate, add signatures, then download the signed PDF.</p></div>
+        <div class="actions">
+          <a class="btn ghost" href="#/project/${p.id}"><i data-lucide="arrow-left"></i>Back to Project</a>
+          <button class="btn primary" id="downloadAgreement" disabled><i data-lucide="download"></i>Download signed certificate</button>
+        </div></div>
+      <div class="agreement-workspace">
+        <section class="card agreement-preview-panel">
+          <div class="card-head"><h2>Certificate preview</h2><a id="openAgreementPreview" class="btn small ghost" href="#" target="_blank" rel="noopener" hidden>Open in new tab</a><span class="muted">${esc(p.srs.docId)} · v${esc(p.srs.version)}</span></div>
+          <iframe id="agreementPreview" title="Agreement certificate PDF preview"></iframe>
+        </section>
+        <section class="card pad agreement-sign-panel">
+          <h2>Electronic signatures</h2>
+          <p class="muted">Draw with a mouse, touch screen, or stylus. Signatures are saved with this project in this browser.</p>
+          <div class="agreement-signature">
+            <div class="agreement-signature-head"><h3>For the Customer</h3><button class="btn small ghost" type="button" data-clear-signature="customer">Clear</button></div>
+            <canvas id="customerSignature" class="signature-pad" width="600" height="150" role="img" aria-label="Customer electronic signature area"></canvas>
+          </div>
+          <div class="agreement-signature">
+            <div class="agreement-signature-head"><h3>For the Service Provider</h3><button class="btn small ghost" type="button" data-clear-signature="provider">Clear</button></div>
+            <canvas id="providerSignature" class="signature-pad" width="600" height="150" role="img" aria-label="Service provider electronic signature area"></canvas>
+          </div>
+          <p class="agreement-signature-note">A drawn signature image is not identity-verified or a substitute for a legally compliant e-signature service.</p>
+          <p id="agreementSignatureStatus" class="muted" aria-live="polite">Draw at least one signature to enable downloading.</p>
+        </section>
+      </div>`;
+
+    const signatures = Object.assign({ customer: '', provider: '' }, p.agreementSignatures);
+    p.agreementSignatures = signatures;
+    const padEntries = [
+      { key: 'customer', canvas: $('#customerSignature') },
+      { key: 'provider', canvas: $('#providerSignature') }
+    ];
+
+    function saveSignatures() {
+      p.agreementSignatures = Object.assign({}, signatures);
+      if (!Store.saveProject(p)) OX.toast('Could not save signatures to browser storage. Download the certificate before leaving this page.', 'error');
+      const signedCount = [signatures.customer, signatures.provider].filter(Boolean).length;
+      $('#agreementSignatureStatus').textContent = signedCount === 2
+        ? 'Both parties have signed. Review the PDF preview before downloading.'
+        : signedCount === 1
+          ? 'One party has signed. Add the other signature if required.'
+          : 'Draw at least one signature to enable downloading.';
+      renderAgreementPreview(p, signatures);
+    }
+
+    padEntries.forEach(({ key, canvas }) => {
+      const context = canvas.getContext('2d');
+      context.lineWidth = 3;
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+      context.strokeStyle = '#0B1A36';
+      if (signatures[key]) {
+        const image = new Image();
+        image.onload = () => context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        image.src = signatures[key];
+      }
+
+      let drawing = false;
+      const point = (event) => {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: (event.clientX - rect.left) * canvas.width / rect.width,
+          y: (event.clientY - rect.top) * canvas.height / rect.height
+        };
+      };
+      canvas.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        drawing = true;
+        canvas.setPointerCapture(event.pointerId);
+        const pos = point(event);
+        context.beginPath();
+        context.arc(pos.x, pos.y, 1.5, 0, Math.PI * 2);
+        context.fillStyle = '#0B1A36';
+        context.fill();
+        context.beginPath();
+        context.moveTo(pos.x, pos.y);
+      });
+      canvas.addEventListener('pointermove', (event) => {
+        if (!drawing) return;
+        const pos = point(event);
+        context.lineTo(pos.x, pos.y);
+        context.stroke();
+      });
+      const finish = () => {
+        if (!drawing) return;
+        drawing = false;
+        signatures[key] = canvas.toDataURL('image/png');
+        saveSignatures();
+      };
+      canvas.addEventListener('pointerup', finish);
+      canvas.addEventListener('pointercancel', finish);
+    });
+
+    view().querySelectorAll('[data-clear-signature]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.clearSignature;
+        const canvas = key === 'customer' ? $('#customerSignature') : $('#providerSignature');
+        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+        signatures[key] = '';
+        saveSignatures();
+      });
+    });
+    $('#downloadAgreement').addEventListener('click', () => downloadAgreement(p, signatures));
+    renderAgreementPreview(p, signatures);
   }
 
   function documentView(p) {
@@ -320,7 +457,7 @@ window.OX = window.OX || {};
           <a class="btn ghost" href="#/form/${p.id}/1"><i data-lucide="pencil"></i>Edit Requirements</a>
           <button class="btn ghost" id="regen"><i data-lucide="refresh-cw"></i>Regenerate PDF</button>
           <button class="btn ghost" id="print"><i data-lucide="printer"></i>Print Document</button>
-          <button class="btn ghost" id="agreement"><i data-lucide="file-signature"></i>Download Agreement Certificate</button>
+          <a class="btn ghost" href="#/agreement/${p.id}"><i data-lucide="file-signature"></i>Preview & Sign Agreement Certificate</a>
           <button class="btn primary" id="dl"${built ? '' : ' disabled'}><i data-lucide="download"></i>Download PDF</button>
         </div></div>
       ${p.dirty ? `<div class="notice warn no-print"><span>Requirements have changed since version ${esc(p.srs.version)} was issued. This preview shows the issued version.</span><a class="btn small" href="#/review/${p.id}">Review and resubmit</a></div>` : ''}
@@ -338,7 +475,6 @@ window.OX = window.OX || {};
     view().querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
     tab(inline ? 'pdf' : 'html');
     $('#dl').addEventListener('click', () => downloadPdf(p));
-    $('#agreement').addEventListener('click', () => downloadAgreement(p));
     $('#print').addEventListener('click', () => window.print());
     $('#regen').addEventListener('click', () => {
       // Re-apply current company settings to the submitted requirements.
@@ -430,18 +566,23 @@ window.OX = window.OX || {};
   /* ---------- router ---------- */
   function route() {
     OX.Form.unmount();
+    if (agreementPreviewUrl) {
+      URL.revokeObjectURL(agreementPreviewUrl);
+      agreementPreviewUrl = null;
+    }
     const [page, id, step, check] = location.hash.replace(/^#\/?/, '').split('/');
     const p = id ? Store.getProject(id) : null;
-    const nav = ['projects', 'project', 'form', 'review', 'document'].includes(page) ? 'projects' : page === 'settings' ? 'settings' : 'dashboard';
+    const nav = ['projects', 'project', 'form', 'review', 'document', 'agreement'].includes(page) ? 'projects' : page === 'settings' ? 'settings' : 'dashboard';
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === nav));
     document.body.classList.remove('menu-open');
 
-    if (['project', 'form', 'review', 'document'].includes(page) && !p) { OX.toast('Project not found.', 'error'); return OX.navigate('#/projects'); }
+    if (['project', 'form', 'review', 'document', 'agreement'].includes(page) && !p) { OX.toast('Project not found.', 'error'); return OX.navigate('#/projects'); }
     if (page === 'projects') projects();
     else if (page === 'project') detail(p);
     else if (page === 'form') OX.Form.mount(view(), p, parseInt(step, 10), check === 'check');
     else if (page === 'review') review(p);
     else if (page === 'document') documentView(p);
+    else if (page === 'agreement') agreementView(p);
     else if (page === 'settings') settingsView();
     else dashboard();
     OX.icons();
@@ -474,6 +615,7 @@ window.OX = window.OX || {};
     if (act === 'open') OX.navigate('#/project/' + p.id);
     else if (act === 'edit') OX.navigate(`#/form/${p.id}/${p.currentStep}`);
     else if (act === 'pdf') downloadPdf(p);
+    else if (act === 'agreement') OX.navigate(`#/agreement/${p.id}`);
     else if (act === 'dup') { Store.duplicateProject(p.id); OX.toast('Project duplicated'); OX.navigate('#/projects'); }
     else if (act === 'json') download(`oxiford_project_${name(p).replace(/[^\p{L}\p{N}]+/gu, '_')}.json`, JSON.stringify(Store.exportProject(p), null, 2));
     else if (act === 'del') {

@@ -506,7 +506,7 @@ OX.Pdf = (function () {
     };
   }
 
-  function renderAgreementPdf(model, logo) {
+  function renderAgreementPdf(model, logo, signatures) {
     if (!window.jspdf || !window.jspdf.jsPDF) throw new Error('The PDF library did not load. Check your internet connection and reload.');
     const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
     const W = 210, H = 297, M = 18, CW = W - M * 2, BOTTOM = 266;
@@ -609,10 +609,15 @@ OX.Pdf = (function () {
     heading('6. Signatures');
     paragraph('By signing, each representative confirms that they are authorised to sign and that the parties have reviewed and agreed the terms above.', { gap: 5 });
     const boxW = (CW - 8) / 2, boxH = 70;
-    [[M, 'For the Customer', model.customer], [M + boxW + 8, 'For the Service Provider', model.company]].forEach(([x, label, party]) => {
+    [[M, 'For the Customer', model.customer, signatures && signatures.customer],
+      [M + boxW + 8, 'For the Service Provider', model.company, signatures && signatures.provider]]
+      .forEach(([x, label, party, signature]) => {
       doc.setDrawColor(...line); doc.roundedRect(x, y, boxW, boxH, 2, 2);
       font(9, 'bold', primary); doc.text(wrap(label, boxW - 8).slice(0, 1), x + 4, y + 7);
       font(8.5, 'normal', ink); doc.text(wrap(party, boxW - 8).slice(0, 2), x + 4, y + 13);
+      if (typeof signature === 'string' && signature.indexOf('data:image/png;base64,') === 0) {
+        doc.addImage(signature, 'PNG', x + 32, y + 41, boxW - 36, 8, undefined, 'FAST');
+      }
       [['Name', 25], ['Designation', 37], ['Electronic signature', 50], ['Date', 63]].forEach(([labelText, offset]) => {
         font(7.5, 'normal', grey); doc.text(labelText, x + 4, y + offset);
         doc.setDrawColor(...line); doc.line(x + 32, y + offset + 1, x + boxW - 4, y + offset + 1);

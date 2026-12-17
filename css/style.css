@@ -94,7 +94,17 @@ main { margin-left: 248px; padding: 30px clamp(16px, 3vw, 40px) 60px; max-width:
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 14px; margin-bottom: 14px; border-radius: 9px; border: 1px solid #EBD9AE; background: #FDF8EC; color: #6B4E10; }
 .empty { text-align: center; color: var(--muted); padding: 34px 20px; }
 .empty svg.lucide { width: 30px; height: 30px; color: var(--gold); }
-
+.agreement-workspace { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, .75fr); gap: 18px; align-items: start; }
+.agreement-preview-panel { overflow: hidden; }
+.agreement-preview-panel iframe { display: block; width: 100%; height: min(76vh, 900px); border: 0; background: #E9EBF0; }
+.agreement-sign-panel { display: grid; gap: 14px; }
+.agreement-sign-panel > p { margin: 0; }
+.agreement-signature { min-width: 0; }
+.agreement-signature-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.agreement-signature-head h3 { font-size: 13px; }
+.signature-pad { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; touch-action: none; cursor: crosshair; }
+.agreement-signature-note { color: var(--muted); font-size: 12px; }
+@media (max-width: 900px) { .agreement-workspace { grid-template-columns: minmax(0, 1fr); } .agreement-preview-panel iframe { height: 64vh; } }
 dialog { border: 0; border-radius: var(--radius); padding: 24px; width: min(440px, 92vw); box-shadow: 0 24px 60px rgba(11,26,54,.25); }
 dialog::backdrop { background: rgba(11,26,54,.45); }
 #toasts { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: grid; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }

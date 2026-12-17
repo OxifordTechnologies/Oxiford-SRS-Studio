@@ -127,7 +127,11 @@ OX.Store = (function () {
       currentStep: Math.min(12, Math.max(1, parseInt(p.currentStep, 10) || 1)),
       dirty: p.dirty === true,
       data: normalizeData(p.data),
-      srs: normalizeSrs(p.srs)
+      srs: normalizeSrs(p.srs),
+      agreementSignatures: {
+        customer: safeImage(p.agreementSignatures && p.agreementSignatures.customer),
+        provider: safeImage(p.agreementSignatures && p.agreementSignatures.provider)
+      }
     };
   }
 
@@ -158,6 +162,7 @@ OX.Store = (function () {
     copy.createdAt = new Date().toISOString();
     copy.status = 'Draft';
     copy.srs = null;
+    copy.agreementSignatures = { customer: '', provider: '' };
     copy.dirty = false;
     copy.data.projectName = (copy.data.projectName || 'Untitled project') + ' (Copy)';
     copy.data.confirmed = false;
