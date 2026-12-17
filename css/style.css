@@ -43,6 +43,8 @@ svg.lucide { width: 17px; height: 17px; flex: none; }
 .sidebar nav a { display: flex; gap: 11px; align-items: center; padding: 10px 12px; border-radius: 9px; color: rgba(255,255,255,.75); text-decoration: none; font-weight: 500; transition: background .15s, color .15s; }
 .sidebar nav a:hover { background: rgba(255,255,255,.07); color: #fff; }
 .sidebar nav a.active { background: rgba(255,255,255,.12); color: #fff; box-shadow: inset 3px 0 0 var(--gold); }
+.sidebar-signout { width: 100%; color: rgba(255,255,255,.75); border-color: rgba(255,255,255,.22); }
+.sidebar-signout:hover { background: rgba(255,255,255,.08); color: #fff; }
 .side-note { margin: auto 0 0; font-size: 12px; color: rgba(255,255,255,.5); }
 .topbar, #scrim { display: none; }
 main { margin-left: 248px; padding: 30px clamp(16px, 3vw, 40px) 60px; max-width: 1340px; outline: none; }

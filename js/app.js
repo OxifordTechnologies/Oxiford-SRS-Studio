@@ -459,6 +459,16 @@ window.OX = window.OX || {};
     const act = b.dataset.act;
     if (act === 'new') return newProject();
     if (act === 'continue') return continueDraft();
+    if (act === 'logout') {
+      try {
+        sessionStorage.removeItem('oxiford_demo_authenticated');
+        sessionStorage.removeItem('oxiford_demo_return_hash');
+      } catch (error) {
+        return OX.toast('Could not sign out because this browser is blocking session storage.', 'error');
+      }
+      location.replace('login.html');
+      return;
+    }
     const p = Store.getProject(b.dataset.id);
     if (!p) return;
     if (act === 'open') OX.navigate('#/project/' + p.id);
