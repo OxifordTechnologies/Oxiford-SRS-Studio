@@ -6,6 +6,8 @@ window.OX = window.OX || {};
 (function () {
   'use strict';
 
+  if (window.OX_DEMO_AUTHENTICATED !== true) return;
+
   const Store = OX.Store;
   const V = OX.Validate;
   const $ = (s, r) => (r || document).querySelector(s);
