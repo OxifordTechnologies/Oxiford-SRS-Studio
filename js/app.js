@@ -6,8 +6,6 @@ window.OX = window.OX || {};
 (function () {
   'use strict';
 
-  if (window.OX_DEMO_AUTHENTICATED !== true) return;
-
   const Store = OX.Store;
   const V = OX.Validate;
   const $ = (s, r) => (r || document).querySelector(s);
@@ -601,13 +599,16 @@ window.OX = window.OX || {};
     if (act === 'new') return newProject();
     if (act === 'continue') return continueDraft();
     if (act === 'logout') {
-      try {
-        sessionStorage.removeItem('oxiford_demo_authenticated');
-        sessionStorage.removeItem('oxiford_demo_return_hash');
-      } catch (error) {
-        return OX.toast('Could not sign out because this browser is blocking session storage.', 'error');
-      }
-      location.replace('login.html');
+      b.disabled = true;
+      fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
+        .then((response) => {
+          if (!response.ok) throw new Error('Sign-out failed.');
+          location.replace('/login.html');
+        })
+        .catch(() => {
+          b.disabled = false;
+          OX.toast('Could not sign out. Please try again.', 'error');
+        });
       return;
     }
     const p = Store.getProject(b.dataset.id);
