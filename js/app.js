@@ -290,6 +290,16 @@ window.OX = window.OX || {};
     } catch (e) { OX.toast(e.message, 'error'); }
   }
 
+  function downloadAgreement(p) {
+    try {
+      const settings = Object.assign({}, p.srs.settings);
+      const model = OX.Pdf.buildAgreementModel(p.srs, settings);
+      const result = OX.Pdf.renderAgreementPdf(model, Store.getLogo());
+      result.doc.save(OX.Pdf.agreementFilename(model));
+      Store.log(`Downloaded agreement certificate for “${name(p)}”`, p.id);
+    } catch (e) { OX.toast(e.message, 'error'); }
+  }
+
   function documentView(p) {
     if (!p.srs) { view().innerHTML = `<div class="card pad empty"><p>No SRS has been generated for this project yet.</p><a class="btn primary" href="#/review/${p.id}">Review and submit</a></div>`; return; }
     const model = OX.Pdf.buildModel(p.srs, p.srs.settings);
@@ -308,6 +318,7 @@ window.OX = window.OX || {};
           <a class="btn ghost" href="#/form/${p.id}/1"><i data-lucide="pencil"></i>Edit Requirements</a>
           <button class="btn ghost" id="regen"><i data-lucide="refresh-cw"></i>Regenerate PDF</button>
           <button class="btn ghost" id="print"><i data-lucide="printer"></i>Print Document</button>
+          <button class="btn ghost" id="agreement"><i data-lucide="file-signature"></i>Download Agreement Certificate</button>
           <button class="btn primary" id="dl"${built ? '' : ' disabled'}><i data-lucide="download"></i>Download PDF</button>
         </div></div>
       ${p.dirty ? `<div class="notice warn no-print"><span>Requirements have changed since version ${esc(p.srs.version)} was issued. This preview shows the issued version.</span><a class="btn small" href="#/review/${p.id}">Review and resubmit</a></div>` : ''}
@@ -325,6 +336,7 @@ window.OX = window.OX || {};
     view().querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
     tab(inline ? 'pdf' : 'html');
     $('#dl').addEventListener('click', () => downloadPdf(p));
+    $('#agreement').addEventListener('click', () => downloadAgreement(p));
     $('#print').addEventListener('click', () => window.print());
     $('#regen').addEventListener('click', () => {
       // Re-apply current company settings to the submitted requirements.

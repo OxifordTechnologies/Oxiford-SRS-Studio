@@ -111,6 +111,11 @@ window.OX = window.OX || {};
       S('timeline', 'Preferred Delivery Timeline', ['Under 1 month', '1–3 months', '3–6 months', '6–12 months', 'More than 12 months', 'Flexible']),
       F('budget', 'Estimated Budget Range', 'text', { ph: 'Amount or range', currency: true }),
       S('budgetFlex', 'Budget Flexibility', ['Fixed', 'Somewhat flexible', 'Flexible', 'To be discussed']),
+      S('advanceRequested', 'Advance Payment Requested?', ['Yes', 'No']),
+      F('advanceAmount', 'Advance Amount', 'number', Object.assign({}, req, { ph: 'Enter amount', currency: true, min: '0.01', step: '0.01', conditional: 'advanceRequested' })),
+      S('advanceWhen', 'When Is the Advance Due?', ['When the agreement is signed', 'At project kickoff', 'At a named milestone', 'Other / to be agreed'], Object.assign({}, req, { conditional: 'advanceRequested' })),
+      T('paymentTerms', 'Remaining Payment Schedule / Terms', 'Describe when any remaining payments are due', { rows: 3 }),
+      T('agreementNotes', 'Additional Agreement Terms', 'Optional terms agreed by both parties', { rows: 3 }),
       S('urgency', 'Urgency Level', ['Critical', 'High', 'Normal', 'Low']),
       T('milestones', 'Important Milestones', 'One per line, e.g. 15 March – First demo')
     ] }] },
@@ -250,11 +255,12 @@ OX.Form = (function () {
     const id = 'f_' + f.k;
     const wide = f.type === 'textarea' ? ' wide' : '';
     const currency = f.currency ? ` (${esc(OX.Store.getSettings().currency)})` : '';
+    const conditional = f.conditional && data()[f.conditional] !== 'Yes';
     let extra = '';
     if (OX.STEPS[stepNo - 1].nfr) extra = suggestionHtml(f.k);
-    return `<div class="field${wide}" data-field="${f.k}">
+    return `<div class="field${wide}" data-field="${f.k}"${conditional ? ' hidden' : ''}>
       <label for="${id}">${esc(f.label)}${currency}${f.required ? ' <span class="req">*</span>' : ''}</label>
-      ${control(f, data()[f.k], `data-key="${f.k}"`, id)}
+      ${control(f, data()[f.k], `data-key="${f.k}"${f.min ? ` min="${f.min}"` : ''}${f.step ? ` step="${f.step}"` : ''}`, id)}
       <p class="error" id="err_${f.k}"></p>${extra}</div>`;
   }
 
@@ -427,6 +433,7 @@ OX.Form = (function () {
     } else if (t.dataset.key) {
       if (data()[t.dataset.key] === t.value) return;
       data()[t.dataset.key] = t.value; changed();
+      if (t.dataset.key === 'advanceRequested') refresh();
       if (showErrors) paintErrors();
     } else if (t.dataset.item) {
       const list = OX.STEPS[stepNo - 1].list;

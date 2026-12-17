@@ -150,8 +150,12 @@ OX.Pdf = (function () {
     ]);
 
     sec('Budget and Commercial Considerations', [
-      KV([['Estimated Budget Range', d.budget ? `${settings.currency} — ${d.budget}` : TBC], ['Budget Flexibility', val(d.budgetFlex)]]),
-      NOTE(`This budget information is the customer's indication only. It is not a quotation. Pricing and payment terms will be set out in a separate commercial proposal from ${company}.`)
+      KV([['Estimated Budget Range', d.budget ? `${settings.currency} — ${d.budget}` : TBC], ['Budget Flexibility', val(d.budgetFlex)],
+        ['Advance Payment Requested', val(d.advanceRequested)],
+        ['Advance Amount', d.advanceRequested === 'No' ? 'Not applicable' : d.advanceRequested === 'Yes' && d.advanceAmount ? `${settings.currency} ${d.advanceAmount}` : TBC],
+        ['Advance Due', d.advanceRequested === 'No' ? 'Not applicable' : d.advanceRequested === 'Yes' ? val(d.advanceWhen) : TBC],
+        ['Remaining Payment Schedule / Terms', val(d.paymentTerms)]]),
+      NOTE(`The budget and payment details recorded here are not a quotation or a substitute for a signed commercial agreement. Any advance payment and schedule must be reviewed and agreed by both parties.`)
     ]);
 
     sec('Maintenance and Support Requirements', [KV([
@@ -186,7 +190,7 @@ OX.Pdf = (function () {
     const gaps = [];
     OX.STEPS.forEach((st) => {
       const missing = (st.groups || []).flatMap((g) => g.fields)
-        .filter((f) => !d[f.k] && f.k !== 'openQuestions' && !(st.nfr && d.nfrSuggested[f.k]) && !(f.tech && d.recommendStack))
+        .filter((f) => !d[f.k] && f.k !== 'openQuestions' && !(f.conditional && d[f.conditional] !== 'Yes') && !(st.nfr && d.nfrSuggested[f.k]) && !(f.tech && d.recommendStack))
         .map((f) => f.label.replace(' (how users sign in)', ''));
       if (missing.length) gaps.push([st.title, missing.join(', ')]);
     });
@@ -472,12 +476,179 @@ OX.Pdf = (function () {
     return { doc, pages: total, replaced };
   }
 
+  function buildAgreementModel(srs, settings) {
+    const d = srs.snapshot;
+    const company = settings.companyName || 'Oxiford Technologies';
+    const customer = val(d.customerName);
+    const scope = d.features.filter((f) => f.status !== 'suggested' && f.name).map((f) => f.name);
+    const integrations = d.integrations.filter((x) => x.status !== 'suggested' && x.name).map((x) => 'Integration: ' + x.name);
+    return {
+      project: val(d.projectName),
+      customer,
+      company,
+      customerContact: [d.contactPerson, d.email, d.phone, d.address].filter(Boolean).join('\n') || TBC,
+      companyContact: [settings.preparedBy || company, settings.email, settings.phone, settings.address].filter(Boolean).join('\n') || TBC,
+      date: fmtDate(srs.generatedAt),
+      srsId: srs.docId,
+      srsVersion: srs.version,
+      scope: scope.concat(integrations),
+      exclusions: lines(d.scopeOut),
+      startDate: fmtDate(d.startDate),
+      endDate: fmtDate(d.endDate),
+      timeline: val(d.timeline),
+      advanceRequested: val(d.advanceRequested),
+      advanceAmount: d.advanceRequested === 'No' ? 'Not applicable' : d.advanceRequested === 'Yes' && d.advanceAmount ? `${settings.currency} ${d.advanceAmount}` : TBC,
+      advanceWhen: d.advanceRequested === 'Yes' ? val(d.advanceWhen) : TBC,
+      paymentTerms: val(d.paymentTerms),
+      budget: d.budget ? `${settings.currency} ${d.budget} (customer estimate; not a quotation)` : TBC,
+      additionalTerms: val(d.agreementNotes),
+      settings
+    };
+  }
+
+  function renderAgreementPdf(model, logo) {
+    if (!window.jspdf || !window.jspdf.jsPDF) throw new Error('The PDF library did not load. Check your internet connection and reload.');
+    const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    const W = 210, H = 297, M = 18, CW = W - M * 2, BOTTOM = 266;
+    const primary = rgb(model.settings.primaryColor);
+    const accent = rgb(model.settings.accentColor);
+    const ink = [35, 39, 47], grey = [110, 116, 128], line = [220, 223, 230];
+    let y = 28;
+    const font = (size, style, color) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); doc.setTextColor(...(color || ink)); };
+    const wrap = (text, width) => doc.splitTextToSize(clean(text), width);
+    const addLogo = () => {
+      if (!logo) return;
+      try {
+        const p = doc.getImageProperties(logo);
+        const k = 12 / Math.max(p.width, p.height);
+        doc.addImage(logo, p.fileType, M, 7, p.width * k, p.height * k, 'logo', 'FAST');
+      } catch (e) { /* A missing or unsupported logo does not prevent document generation. */ }
+    };
+    const newPage = () => { doc.addPage(); y = 28; };
+    const ensure = (height) => { if (y + height > BOTTOM) newPage(); };
+    const paragraph = (text, options) => {
+      const o = options || {};
+      font(o.size || 9.5, o.style || 'normal', o.color || ink);
+      wrap(text, CW - (o.indent || 0)).forEach((row) => {
+        ensure(5);
+        doc.text(row, M + (o.indent || 0), y);
+        y += o.leading || 4.7;
+      });
+      y += o.gap === undefined ? 2 : o.gap;
+    };
+    const heading = (text) => {
+      ensure(14);
+      y += 2;
+      font(12, 'bold', primary);
+      doc.text(clean(text), M, y);
+      y += 7;
+      doc.setDrawColor(...accent); doc.setLineWidth(0.5); doc.line(M, y, M + 20, y);
+      y += 5;
+    };
+    const field = (label, value) => {
+      ensure(10);
+      font(9, 'bold', primary);
+      doc.text(clean(label) + ':', M, y);
+      const labelWidth = Math.min(53, doc.getTextWidth(clean(label) + ':') + 3);
+      font(9, 'normal', ink);
+      const rows = wrap(value || TBC, CW - labelWidth);
+      doc.text(rows, M + labelWidth, y);
+      y += Math.max(rows.length * 4.5, 4.5) + 2;
+    };
+    const list = (items, fallback) => {
+      const entries = items.length ? items : [fallback || TBC];
+      entries.forEach((item) => paragraph('• ' + item, { indent: 3, gap: 1 }));
+    };
+
+    doc.setFillColor(...primary); doc.rect(0, 0, W, 18, 'F');
+    addLogo();
+    font(9, 'bold', [255, 255, 255]);
+    doc.text(wrap(model.company, 145).slice(0, 1), W - M, 12, { align: 'right' });
+    font(22, 'bold', primary); doc.text('PROJECT AGREEMENT CERTIFICATE', M, y); y += 10;
+    paragraph('Draft agreement summary for review and signature', { size: 10, style: 'italic', color: grey });
+    field('Project', model.project);
+    field('Customer', model.customer);
+    field('Service provider', model.company);
+    field('Prepared on', model.date);
+    field('Related SRS', `${model.srsId} · Version ${model.srsVersion}`);
+
+    heading('1. Parties and purpose');
+    paragraph(`This document records the project understanding between ${model.customer} (the Customer) and ${model.company} (the Service Provider) for the software project identified above.`);
+    field('Customer contact', model.customerContact);
+    field('Service provider contact', model.companyContact);
+
+    heading('2. Project scope and deliverables');
+    paragraph('The issued Software Requirements Specification identified above describes the detailed requirements. The confirmed items recorded in that specification form the current scope summary below; suggested or unconfirmed items are not included unless both parties later agree in writing.');
+    list(model.scope, 'No confirmed feature or integration names were recorded; refer to the issued SRS for scope details.');
+    if (model.exclusions.length) {
+      paragraph('Recorded exclusions:', { style: 'bold', gap: 1 });
+      list(model.exclusions);
+    }
+
+    heading('3. Schedule and acceptance');
+    field('Expected start date', model.startDate);
+    field('Expected completion date', model.endDate);
+    field('Preferred delivery timeline', model.timeline);
+    paragraph('The parties should review the schedule and dependencies before signing. Delivery and acceptance criteria are described in the related SRS and remain subject to written agreement by both parties.');
+
+    heading('4. Commercial and payment details');
+    field('Advance payment requested', model.advanceRequested);
+    if (model.advanceRequested === 'Yes') {
+      field('Advance amount', model.advanceAmount);
+      field('Advance due', model.advanceWhen);
+    }
+    field('Remaining payment schedule / terms', model.paymentTerms);
+    field('Estimated budget', model.budget);
+
+    heading('5. Changes and additional terms');
+    paragraph('Any change to the agreed scope, schedule or payment details should be recorded and accepted in writing by both parties before it is treated as part of this agreement.');
+    field('Additional terms supplied by the parties', model.additionalTerms);
+    paragraph('This certificate is a draft summary generated from the project information and SRS snapshot. It is not legal advice or a substitute for a complete contract. The parties should review and agree all terms, including any missing commercial or legal terms, before signing.', { size: 8.5, style: 'italic', color: grey });
+
+    ensure(120);
+    heading('6. Signatures');
+    paragraph('By signing, each representative confirms that they are authorised to sign and that the parties have reviewed and agreed the terms above.', { gap: 5 });
+    const boxW = (CW - 8) / 2, boxH = 70;
+    [[M, 'For the Customer', model.customer], [M + boxW + 8, 'For the Service Provider', model.company]].forEach(([x, label, party]) => {
+      doc.setDrawColor(...line); doc.roundedRect(x, y, boxW, boxH, 2, 2);
+      font(9, 'bold', primary); doc.text(wrap(label, boxW - 8).slice(0, 1), x + 4, y + 7);
+      font(8.5, 'normal', ink); doc.text(wrap(party, boxW - 8).slice(0, 2), x + 4, y + 13);
+      [['Name', 25], ['Designation', 37], ['Electronic signature', 50], ['Date', 63]].forEach(([labelText, offset]) => {
+        font(7.5, 'normal', grey); doc.text(labelText, x + 4, y + offset);
+        doc.setDrawColor(...line); doc.line(x + 32, y + offset + 1, x + boxW - 4, y + offset + 1);
+      });
+    });
+
+    const total = doc.getNumberOfPages();
+    for (let i = 1; i <= total; i += 1) {
+      doc.setPage(i);
+      if (i > 1) {
+        doc.setFillColor(...primary); doc.rect(0, 0, W, 18, 'F');
+        addLogo();
+        font(8.5, 'bold', [255, 255, 255]);
+        doc.text(wrap(model.company, 145).slice(0, 1), W - M, 12, { align: 'right' });
+      }
+      doc.setDrawColor(...line); doc.line(M, H - 15, W - M, H - 15);
+      font(7.5, 'normal', grey);
+      doc.text(clean(`${model.project} · Draft agreement summary · ${model.srsId}`), M, H - 9);
+      doc.text(`Page ${i} of ${total}`, W - M, H - 9, { align: 'right' });
+    }
+    doc.setProperties({ title: clean(`Agreement Certificate - ${model.project}`), author: clean(model.company), subject: model.srsId });
+    return { doc, pages: total };
+  }
+
   function filename(model) {
     const slug = model.project.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 60).toUpperCase() || 'PROJECT';
     const d = new Date();
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     return `OXIFORD_SRS_${slug}_${date}.pdf`;
+  }
+
+  function agreementFilename(model) {
+    const slug = model.project.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 60).toUpperCase() || 'PROJECT';
+    return `OXIFORD_AGREEMENT_${slug}_${model.srsId}.pdf`;
   }
 
   /* ---------------------------------------------------------------- HTML */
@@ -509,5 +680,5 @@ OX.Pdf = (function () {
     </div>`;
   }
 
-  return { buildModel, renderPdf, renderHtml, filename, fmtDate };
+  return { buildModel, renderPdf, buildAgreementModel, renderAgreementPdf, agreementFilename, renderHtml, filename, fmtDate };
 })();

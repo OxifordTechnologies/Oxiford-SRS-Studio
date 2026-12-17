@@ -17,6 +17,7 @@ OX.Validate = (function () {
     if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return 'Enter a valid email address.';
     if (f.type === 'tel' && (!/^[+()\-.\s\d]+$/.test(v) || v.replace(/\D/g, '').length < 7)) return 'Enter a valid phone number.';
     if (f.type === 'url' && !/^(https?:\/\/)?[^\s/$.?#][^\s]*\.[^\s]{2,}$/i.test(v)) return 'Enter a valid web address.';
+    if (f.type === 'number' && (!Number.isFinite(Number(v)) || Number(v) < Number(f.min || 0))) return `Enter an amount of at least ${f.min || '0'}.`;
     return '';
   }
 
@@ -25,6 +26,7 @@ OX.Validate = (function () {
     const def = OX.STEPS[n - 1];
     const errors = [];
     (def.groups || []).forEach((g) => g.fields.forEach((f) => {
+      if (f.conditional && data[f.conditional] !== 'Yes') return;
       const msg = field(f, data[f.k]);
       if (msg) errors.push({ key: f.k, message: msg });
     }));
