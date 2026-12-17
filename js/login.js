@@ -54,7 +54,7 @@
           password.value = '';
           password.focus();
         } else if (response.status === 503) {
-          errorBox.textContent = 'Sign-in is not configured. Set the required Vercel environment variables.';
+          errorBox.textContent = 'Sign-in is not configured. In Vercel Project Settings → Environment Variables, set OX_ADMIN_PASSWORD (at least 16 characters) and OX_SESSION_SECRET (at least 32 random bytes), then redeploy.';
         } else {
           errorBox.textContent = 'Could not sign in. Please try again later.';
         }
